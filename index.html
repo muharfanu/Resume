@@ -54,7 +54,7 @@
   --shadow:rgba(4,7,20,.55);
   color-scheme:dark;
 }
-html{scroll-behavior:smooth;scroll-padding-top:80px}
+html{scroll-behavior:smooth;scroll-padding-top:80px;overflow-x:clip}
 *,*::before,*::after{box-sizing:inherit}
 body{
   margin:0;
@@ -62,8 +62,20 @@ body{
   color:var(--ink);
   font:400 16px/1.62 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   overflow-x:hidden;
-  transition:background .3s ease,color .3s ease;
   -webkit-font-smoothing:antialiased;
+}
+/* Smooth theme switch: GPU View Transition circular reveal + synchronized CSS fallback */
+html.theme-vt *,html.theme-vt *::before,html.theme-vt *::after{transition:none!important}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:2}
+html.theme-anim,
+html.theme-anim :not(.tg):not(.tg *),
+html.theme-anim *::before,
+html.theme-anim *::after{
+  transition-property:background-color,color,border-color,box-shadow,fill,stroke,opacity!important;
+  transition-duration:.44s!important;
+  transition-timing-function:cubic-bezier(.22,1,.36,1)!important;
 }
 body.modal-open{overflow:hidden}
 a{color:inherit}
@@ -100,7 +112,7 @@ header{
   backdrop-filter:blur(14px);
   -webkit-backdrop-filter:blur(14px);
   border-bottom:1px solid var(--line);
-  transition:box-shadow .25s ease,background .3s ease;
+  transition:box-shadow .25s ease;
 }
 header.scrolled{box-shadow:0 10px 30px -18px var(--shadow)}
 .w{max-width:1180px;margin:auto;padding:0 24px}
@@ -127,13 +139,14 @@ nav a:hover,nav a.on{background:var(--ink);color:var(--bg)}
 .btn.sm{padding:8px 15px;font-size:13.5px}
 
 /* Theme toggle */
-.tg{position:relative;flex:none;width:64px;height:36px;border-radius:999px;border:1.8px solid color-mix(in srgb,var(--ink) 26%,transparent);background:transparent;cursor:pointer;display:grid;grid-template-columns:1fr 1fr;place-items:center;padding:0;transition:border-color .2s}
+.tg{position:relative;flex:none;width:64px;height:36px;border-radius:999px;border:1.8px solid color-mix(in srgb,var(--ink) 26%,transparent);background:transparent;cursor:pointer;display:grid;grid-template-columns:1fr 1fr;place-items:center;padding:0;transition:border-color .25s ease}
 .tg:hover{border-color:var(--ink)}
-.tg svg{width:16px;height:16px;fill:none;stroke-width:2;stroke-linecap:round;position:relative;z-index:1}
-.tg .sn{stroke:#fff}.tg .mn{stroke:var(--ink)}
-.tg .kn{position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--orange),var(--pink));transition:transform .3s cubic-bezier(.22,1,.36,1),background .3s ease}
-[data-theme=dark] .tg .sn{stroke:var(--ink)}
-[data-theme=dark] .tg .mn{stroke:#fff}
+.tg svg{width:16px;height:16px;fill:none;stroke-width:2;stroke-linecap:round;position:relative;z-index:1;transition:stroke .35s ease,transform .42s cubic-bezier(.22,1,.36,1)}
+.tg .sn{stroke:#fff;transform:rotate(0deg) scale(1)}
+.tg .mn{stroke:var(--ink);transform:rotate(-20deg) scale(.92)}
+.tg .kn{position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--orange),var(--pink));transition:transform .42s cubic-bezier(.22,1,.36,1),background .42s ease}
+[data-theme=dark] .tg .sn{stroke:var(--ink);transform:rotate(35deg) scale(.92)}
+[data-theme=dark] .tg .mn{stroke:#fff;transform:rotate(0deg) scale(1)}
 [data-theme=dark] .tg .kn{transform:translateX(28px);background:linear-gradient(135deg,var(--blue),var(--violet))}
 
 .hbtn{display:none;width:40px;height:38px;border-radius:11px;border:1.8px solid color-mix(in srgb,var(--ink) 28%,transparent);background:transparent;color:var(--ink);cursor:pointer;place-items:center;flex:none;padding:0;transition:background .2s,color .2s}
@@ -1215,12 +1228,46 @@ nv.onclick=function(e){if(e.target.closest("a"))cm()};
 document.addEventListener("click",function(e){if(nv.classList.contains("open")&&!hdr.contains(e.target))cm()});
 addEventListener("keydown",function(e){if(e.key==="Escape")cm()});
 
-/* Theme switcher */
-var tg=$("tg"),root=document.documentElement;
+/* Theme switcher (silky View Transition circular reveal + synchronized CSS fallback) */
+var tg=$("tg"),root=document.documentElement,vtSeq=0,themeTimer=0,activeVt=null;
 function setTheme(d){if(d)root.setAttribute("data-theme","dark");else root.removeAttribute("data-theme");tg.setAttribute("aria-pressed",d);tg.setAttribute("aria-label",d?"Switch to light mode":"Switch to dark mode")}
 var sv=null;try{sv=localStorage.getItem("theme")}catch(e){}
 setTheme(sv==="dark");
-tg.onclick=function(){var d=!root.hasAttribute("data-theme");setTheme(d);try{localStorage.setItem("theme",d?"dark":"light")}catch(e){}};
+tg.onclick=function(){
+  var d=!root.hasAttribute("data-theme");
+  var apply=function(){setTheme(d);try{localStorage.setItem("theme",d?"dark":"light")}catch(e){}};
+  if(rm){apply();return}
+  if(document.startViewTransition){
+    try{if(activeVt&&activeVt.skipTransition)activeVt.skipTransition()}catch(e){}
+    var r=tg.getBoundingClientRect();
+    var x=(r.left+r.width/2).toFixed(1),y=(r.top+r.height/2).toFixed(1);
+    var maxR=Math.ceil(Math.hypot(Math.max(+x,innerWidth-+x),Math.max(+y,innerHeight-+y)));
+    var tok=++vtSeq;
+    root.classList.add("theme-vt");
+    try{
+      var vt=document.startViewTransition(apply);
+      activeVt=vt;
+      vt.ready.then(function(){
+        root.animate(
+          {clipPath:["circle(0px at "+x+"px "+y+"px)","circle("+maxR+"px at "+x+"px "+y+"px)"],opacity:[.94,1]},
+          {duration:540,easing:"cubic-bezier(0.22, 1, 0.36, 1)",pseudoElement:"::view-transition-new(root)"}
+        );
+      },function(){});
+      var done=function(){if(tok===vtSeq){root.classList.remove("theme-vt");activeVt=null}};
+      vt.finished.then(done,done);
+    }catch(e){
+      root.classList.remove("theme-vt");
+      activeVt=null;
+      apply();
+    }
+  }else{
+    root.classList.add("theme-anim");
+    void root.offsetWidth;
+    apply();
+    clearTimeout(themeTimer);
+    themeTimer=setTimeout(function(){root.classList.remove("theme-anim")},480);
+  }
+};
 })();
 </script>
 </body>
